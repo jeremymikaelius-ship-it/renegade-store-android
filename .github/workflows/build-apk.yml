@@ -130,7 +130,7 @@ jobs:
         shell: bash
         run: |
           mkdir -p app/src/main/res/mipmap-nodpi app/src/main/res/mipmap-anydpi-v26
-          cat assets/renegade_icon_192.part*.b64 | base64 -d > /tmp/renegade_icon.png
+          cat assets/renegade_icon_192.part1.b64 assets/renegade_icon_192.part2a.b64 assets/renegade_icon_192.part2b.b64 | base64 -d > /tmp/renegade_icon.png
           python3 -m pip install --quiet Pillow
           python3 - <<'PY'
           from PIL import Image
