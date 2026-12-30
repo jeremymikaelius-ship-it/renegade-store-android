@@ -94,8 +94,10 @@ jobs:
           import android.webkit.WebSettings;
           import android.webkit.WebView;
           import android.webkit.WebViewClient;
+          import android.content.ClipData;
           import android.content.Intent;
           import android.net.Uri;
+          import java.util.LinkedHashSet;
 
           public class MainActivity extends Activity {
               private WebView webView;
@@ -105,60 +107,65 @@ jobs:
               @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
                   super.onActivityResult(requestCode, resultCode, data);
                   if (requestCode != FILE_CHOOSER_REQUEST) return;
-                  if (filePathCallback == null) return;
+                  ValueCallback<Uri[]> callback = filePathCallback;
+                  filePathCallback = null;
+                  if (callback == null) return;
 
                   Uri[] results = null;
                   if (resultCode == RESULT_OK && data != null) {
+                      LinkedHashSet<Uri> selected = new LinkedHashSet<>();
                       try {
-                          results = FileChooserParams.parseResult(resultCode, data);
+                          Uri[] parsed = FileChooserParams.parseResult(resultCode, data);
+                          if (parsed != null) {
+                              for (Uri uri : parsed) if (uri != null) selected.add(uri);
+                          }
                       } catch (Exception ignored) {}
 
-                      // Some Android photo pickers return a single URI or ClipData
-                      // even when the standard WebChromeClient parser returns null.
-                      if ((results == null || results.length == 0) && data.getClipData() != null) {
-                          android.content.ClipData clip = data.getClipData();
-                          results = new Uri[clip.getItemCount()];
+                      ClipData clip = data.getClipData();
+                      if (clip != null) {
                           for (int i = 0; i < clip.getItemCount(); i++) {
-                              results[i] = clip.getItemAt(i).getUri();
+                              Uri uri = clip.getItemAt(i).getUri();
+                              if (uri != null) selected.add(uri);
                           }
                       }
-                      if ((results == null || results.length == 0) && data.getData() != null) {
-                          results = new Uri[] { data.getData() };
-                      }
+                      if (selected.isEmpty() && data.getData() != null) selected.add(data.getData());
+                      if (!selected.isEmpty()) results = selected.toArray(new Uri[0]);
                   }
-
-                  filePathCallback.onReceiveValue(results);
-                  filePathCallback = null;
+                  callback.onReceiveValue(results);
               }
 
               @Override public void onCreate(Bundle savedInstanceState) {
                   super.onCreate(savedInstanceState);
                   webView = new WebView(this);
                   setContentView(webView);
+
                   WebSettings s = webView.getSettings();
                   s.setJavaScriptEnabled(true);
                   s.setDomStorageEnabled(true);
+                  s.setDatabaseEnabled(true);
+                  s.setAllowFileAccess(true);
+                  s.setAllowContentAccess(true);
                   s.setLoadWithOverviewMode(true);
                   s.setUseWideViewPort(true);
+
                   webView.setWebChromeClient(new WebChromeClient() {
                       @Override public boolean onShowFileChooser(WebView view,
-                              ValueCallback<Uri[]> filePathCallback,
-                              FileChooserParams fileChooserParams) {
-                          if (MainActivity.this.filePathCallback != null) {
-                              MainActivity.this.filePathCallback.onReceiveValue(null);
-                          }
-                          MainActivity.this.filePathCallback = filePathCallback;
+                              ValueCallback<Uri[]> callback,
+                              FileChooserParams params) {
+                          if (filePathCallback != null) filePathCallback.onReceiveValue(null);
+                          filePathCallback = callback;
                           try {
-                              Intent intent = fileChooserParams.createIntent();
+                              Intent intent = params.createIntent();
                               startActivityForResult(intent, FILE_CHOOSER_REQUEST);
                               return true;
                           } catch (Exception e) {
-                              MainActivity.this.filePathCallback = null;
-                              filePathCallback.onReceiveValue(null);
+                              filePathCallback = null;
+                              callback.onReceiveValue(null);
                               return false;
                           }
                       }
                   });
+
                   webView.setWebViewClient(new WebViewClient() {
                       @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                           Uri u = request.getUrl();
@@ -171,11 +178,25 @@ jobs:
                   });
                   webView.loadUrl("https://rene8adestore.netlify.app");
               }
+
               @Override public void onBackPressed() {
                   if (webView != null && webView.canGoBack()) webView.goBack();
                   else super.onBackPressed();
               }
+
+              @Override protected void onDestroy() {
+                  if (filePathCallback != null) {
+                      filePathCallback.onReceiveValue(null);
+                      filePathCallback = null;
+                  }
+                  if (webView != null) {
+                      webView.destroy();
+                      webView = null;
+                  }
+                  super.onDestroy();
+              }
           }
+          EOF
           EOF
 
       - name: Prepare Renegade wolf launcher icon
